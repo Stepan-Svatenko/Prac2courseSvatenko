@@ -1,28 +1,19 @@
-CXX := g++
-CXXFLAGS := -std=c++20 -Iincludes -Werror
-SRC_DIR := src
-BUILD_DIR := build
-TARGET := $(BUILD_DIR)/main
+JAVAC = javac
+JAVA = java
+SRC_DIR = src
+BUILD_DIR = build
+MAIN = app/Main
 
-SRCS := $(shell find $(SRC_DIR) -name '*.cpp')
-OBJS := $(SRCS:%.cpp=$(BUILD_DIR)/%.o)
+SOURCES := $(shell find $(SRC_DIR) -name "*.java")
 
-.PHONY: all build run clean
+all: $(BUILD_DIR)
+	$(JAVAC) -d $(BUILD_DIR) $(SOURCES)
 
-all: build run
+$(BUILD_DIR):
+	mkdir -p $(BUILD_DIR)
 
-build: $(TARGET)
-
-$(TARGET): $(OBJS)
-	@mkdir -p $(BUILD_DIR)
-	$(CXX) $(CXXFLAGS) $(OBJS) -o $(TARGET)
-
-$(BUILD_DIR)/%.o: %.cpp
-	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
-
-run: build
-	@$(TARGET)
+run: all
+	$(JAVA) -cp $(BUILD_DIR) $(MAIN)
 
 clean:
-	@rm -rf $(BUILD_DIR)
+	rm -rf $(BUILD_DIR)
