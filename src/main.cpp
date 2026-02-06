@@ -1,416 +1,210 @@
-// // Задача 3. Задано текстові файли dat_X_1_1.dat, dat_X1_00.dat та dat_X00_1.dat , які містить
-// // інформацію таблиця 1, таблиця 2 та таблиця 3 відповідно, та змінні x, y та z, які вводяться із
-// // стандартного потоку введення. Обчислити значення функції fun(x,y,z), яка знаходиться за
-// // алгоритмами у порядку пріоритету.
-
 #include <iostream>
-#include <fstream>
-#include <string>
+#include <thread>
+#include <vector>
+#include <mutex>
 #include <cmath>
-#include <sstream>
-#include <utility>
+#include <cstdlib>
+#include <ctime>
+#include <chrono>
+#include <iomanip>
+
 using namespace std;
 
-// Exception classes
-class ErrorNoFile
-{
-    string str;
+// Simulation area dimensions
+const int WIDTH = 100;
+const int HEIGHT = 50;
 
-public:
-    ErrorNoFile(string s) : str(s) {}
-    void Message() { cout << "ErrorNoFile " << str << endl; }
+int vehicleCount = 0;
+
+// Vehicle structure
+struct Vehicle
+{
+    char type;               // 'T' for truck, 'C' for car
+    double x, y;             // Current position
+    double targetX, targetY; // Target position
+    double speed;            // Movement speed
+    bool arrived;            // Has arrived at target
+    int id;                  // Vehicle ID
+
+    Vehicle(char t, double sx, double sy, double tx, double ty, double v, int i)
+        : type(t), x(sx), y(sy), targetX(tx), targetY(ty), speed(v), arrived(false), id(i) {}
 };
 
-class ErrorRrz
+// Generate random double in range
+double randomDouble(double min, double max)
 {
-public:
-    void Message() { cout << "ErrorRrz" << endl; }
-};
+    return min + (max - min) * ((double)rand() / RAND_MAX);
+}
 
-class ErrorKrn
+// Print vehicle status
+string printStatus(const Vehicle &v)
 {
-public:
-    void Message() { cout << "ErrorKrn" << endl; }
-};
-
-class ErrorKrn4 : public ErrorKrn
-{
-public:
-    void Message() { cout << "ErrorKrn4" << endl; }
-};
-
-class ErrorRrz2 : public ErrorRrz
-{
-public:
-    void Message() { cout << "ErrorRrz2" << endl; }
-};
-
-class ErrorRrz3 : public ErrorRrz
-{
-public:
-    void Message() { cout << "ErrorRrz3" << endl; }
-};
-
-// Function declarations
-double fun(double x, double y, double z) noexcept(false);
-double Krn(double x, double y, double z) noexcept(false);
-double Rrz(double x, double y, double z) noexcept(false);
-double Qrz(double x, double y) noexcept(false);
-double Srs(double x, double y, double z) noexcept(false);
-double Srs1(double x, double y, double z) noexcept(false);
-double Srz(double x, double y, double z) noexcept(false);
-double T(double x) noexcept(false);
-double U(double x) noexcept(false);
-
-double Rrz1(double x, double y, double z) noexcept(false);
-double Qrz1(double x, double y) noexcept(false);
-double Srs11(double x, double y, double z) noexcept(false);
-
-double Rrz2(double x, double y, double z) noexcept(false);
-double Qrz2(double x, double y) noexcept(false);
-double Srs2(double x, double y, double z) noexcept(false);
-
-double Krn3(double x, double y, double z) noexcept(false);
-double Rrz3(double x, double y, double z) noexcept(false);
-double Qrz3(double x, double y) noexcept(false);
-double Srs3(double x, double y, double z) noexcept(false);
-
-// Simplified function to get T and U values from file
-// Returns interpolated values if exact match not found
-pair<double, double> getTandU(const string &filename, double targetX)
-{
-    ifstream file(filename);
-    if (!file.is_open())
+    string s = to_string(v.type) + to_string(v.id) + ": Pos(" + to_string(v.x) + ", " + to_string(v.y) + ") -> Target(" + to_string(v.targetX) + ", " + to_string(v.targetY) + ") ";
+    if (v.arrived)
     {
-        throw ErrorNoFile("Cannot open file: " + filename);
+        s += "[ARRIVED]";
     }
-
-    string line;
-    double prevX = 0, prevT = 0, prevU = 0;
-    bool hasPrevious = false;
-
-    while (getline(file, line))
+    else
     {
-        // cout << line << endl;
-        istringstream iss(line);
-        double x, T, U;
+        double dx = v.targetX - v.x;
+        double dy = v.targetY - v.y;
+        double distance = sqrt(dx * dx + dy * dy);
+        s += "Distance: " + to_string(distance);
+    }
+    return s;
+}
 
-        if (iss >> x >> T >> U)
+// Vehicle movement thread
+void moveVehicle(Vehicle &v)
+{
+
+    while (!v.arrived)
+    {
+        double dx = v.targetX - v.x;
+        double dy = v.targetY - v.y;
+        double distance = sqrt(dx * dx + dy * dy);
+
+        if (distance < 2.0)
         {
-            if (abs(x - targetX) < 1e-9)
-            {
-                file.close();
-                return {T, U};
-            }
-            if (hasPrevious && x > targetX)
-            {
-                double ratio = (targetX - prevX) / (x - prevX);
-                double interpT = prevT + (T - prevT) * ratio;
-                double interpU = prevU + (U - prevU) * ratio;
-                // cout << "Interpolated: " << interpT << " " << interpU << endl;
-                file.close();
-                return {interpT, interpU};
-            }
+            v.x = v.targetX;
+            v.y = v.targetY;
+            v.arrived = true;
+            vehicleCount--;
 
-            prevX = x;
-            prevT = T;
-            prevU = U;
-            hasPrevious = true;
+            break;
         }
-    }
 
-    file.close();
-    throw ErrorNoFile("No match found for x = " + to_string(targetX) + " in file: " + filename);
-}
+        // Move toward target
+        double moveX = (dx / distance) * v.speed;
+        double moveY = (dy / distance) * v.speed;
 
-// Get T value from appropriate file
-double T(double x) noexcept(false)
-{
-    string filename;
-    double x_temp = x;
+        v.x += moveX;
+        v.y += moveY;
 
-    if (abs(x) <= 1)
-    {
-        filename = "dat_X_1_1.dat";
-    }
-    else if (x < -1)
-    {
-        filename = "dat_X1_00.dat";
-        x_temp = -1 / x;
-    }
-    else // x > 1
-    {
-        filename = "dat_X00_1.dat";
-        x_temp = -1 / x;
-    }
-
-    auto [T_val, U_val] = getTandU(filename, x_temp);
-    return T_val;
-}
-
-// Get U value from appropriate file
-double U(double x) noexcept(false)
-{
-    string filename;
-    double x_temp = x;
-
-    if (abs(x) <= 1)
-    {
-        filename = "dat_X_1_1.dat";
-    }
-    else if (x < -1)
-    {
-        filename = "dat_X1_00.dat";
-        x_temp = -1 / x;
-    }
-    else // x > 1
-    {
-        filename = "dat_X00_1.dat";
-        x_temp = -1 / x;
-    }
-
-    auto [T_val, U_val] = getTandU(filename, x_temp);
-    return U_val;
-}
-
-double Srz(double x, double y, double z) noexcept(false)
-{
-    if (x > y)
-    {
-        return T(x) + U(z);
-    }
-    else
-    {
-        return T(y) + U(y);
+        this_thread::sleep_for(chrono::seconds(1));
     }
 }
 
-double Srs(double x, double y, double z) noexcept(false)
+// Create a truck
+Vehicle createTruck(int id)
 {
-    if (z > y)
+    double targetX = randomDouble(0, WIDTH / 2);
+    double targetY = randomDouble(0, HEIGHT / 2);
+
+    double startX, startY;
+
+    int quadrant = rand() % 3;
+    switch (quadrant)
     {
-        if (z * z + x * y <= 0)
-        {
-            throw ErrorRrz2();
-        }
-        return Srz(x, y, z) + y * sqrt(z * z + x * y);
+    case 0: // Top-right
+        startX = randomDouble(WIDTH / 2, WIDTH);
+        startY = randomDouble(0, HEIGHT / 2);
+        break;
+    case 1: // Bottom-left
+        startX = randomDouble(0, WIDTH / 2);
+        startY = randomDouble(HEIGHT / 2, HEIGHT);
+        break;
+    case 2: // Bottom-right
+        startX = randomDouble(WIDTH / 2, WIDTH);
+        startY = randomDouble(HEIGHT / 2, HEIGHT);
+        break;
     }
-    else
-    {
-        if (x * x + z * y <= 0)
-        {
-            throw ErrorRrz3();
-        }
-        return y + Srz(z, x, y) * sqrt(x * x + z * y);
-    }
+
+    double speed = randomDouble(1.0, 3.0);
+
+    return Vehicle('T', startX, startY, targetX, targetY, speed, id);
 }
 
-double Srs1(double x, double y, double z) noexcept(false)
+// Create a car
+Vehicle createCar(int id)
 {
-    if (z > y)
-    {
-        if (z * z + x * y <= 1)
-        {
-            throw ErrorRrz2();
-        }
-        return Srz(x, y, z) + y * log10(z * z + x * y);
-    }
-    else
-    {
-        if (x * x + z * y <= 1)
-        {
-            throw ErrorKrn4();
-        }
-        return y + Srz(z, x, y) * sqrt(x * x + z * y);
-    }
-}
+    double targetX = randomDouble(WIDTH / 2, WIDTH);
+    double targetY = randomDouble(HEIGHT / 2, HEIGHT);
 
-double Qrz(double x, double y) noexcept(false)
-{
-    if (abs(x) < 1)
-    {
-        return x * Srs(x, y, x);
-    }
-    else
-    {
-        return y * Srs1(y, x, y);
-    }
-}
+    double startX, startY;
 
-double Rrz(double x, double y, double z) noexcept(false)
-{
-    if (x > y)
+    int quadrant = rand() % 3;
+    switch (quadrant)
     {
-        return x * z * Qrz(y, z) - x;
+    case 0: // Top-left
+        startX = randomDouble(0, WIDTH / 2);
+        startY = randomDouble(0, HEIGHT / 2);
+        break;
+    case 1: // Top-right
+        startX = randomDouble(WIDTH / 2, WIDTH);
+        startY = randomDouble(0, HEIGHT / 2);
+        break;
+    case 2: // Bottom-left
+        startX = randomDouble(0, WIDTH / 2);
+        startY = randomDouble(HEIGHT / 2, HEIGHT);
+        break;
     }
-    else
-    {
-        return x * y * Qrz(x, y) + y;
-    }
-}
 
-double Srs11(double x, double y, double z) noexcept(false)
-{
-    if (z > y)
-    {
-        return Srz(x, y, z) + 1.44 * y * z;
-    }
-    else
-    {
-        return y + 1.44 * Srz(z, x, y);
-    }
-}
+    double speed = randomDouble(1.0, 3.0);
 
-double Qrz1(double x, double y) noexcept(false)
-{
-    if (abs(y) < 1)
-    {
-        return x * Srs11(x, y, x);
-    }
-    else
-    {
-        return y * Srs11(y, x, y);
-    }
-}
-
-double Rrz1(double x, double y, double z) noexcept(false)
-{
-    if (x > y)
-    {
-        return x * y * Qrz1(y, z);
-    }
-    else
-    {
-        return x * z * Qrz1(x, y);
-    }
-}
-
-double Srs2(double x, double y, double z) noexcept(false)
-{
-    if (z > y)
-    {
-        return Srz(x, y, z) + y * x;
-    }
-    else
-    {
-        return y * z + Srz(z, x, y);
-    }
-}
-
-double Qrz2(double x, double y) noexcept(false)
-{
-    if (abs(x) < 1)
-    {
-        return x * Srs2(x, y, x);
-    }
-    else
-    {
-        return y * Srs2(y, x, y);
-    }
-}
-
-double Rrz2(double x, double y, double z) noexcept(false)
-{
-    if (x > y)
-    {
-        return x * y * Qrz2(y, z);
-    }
-    else
-    {
-        return y * z * Qrz2(x, y);
-    }
-}
-
-double Srs3(double x, double y, double z) noexcept(false)
-{
-    if (z > y)
-    {
-        return Srz(x, y, z) + y * x;
-    }
-    else
-    {
-        return y * z + Srz(z, x, y);
-    }
-}
-
-double Qrz3(double x, double y) noexcept(false)
-{
-    if (abs(x) < 1)
-    {
-        return x * Srs3(x, y, x);
-    }
-    else
-    {
-        return x * Srs3(y, x, y);
-    }
-}
-
-double Rrz3(double x, double y, double z) noexcept(false)
-{
-    if (x > y)
-    {
-        return y * Qrz3(y, z);
-    }
-    else
-    {
-        return z * Qrz3(x, y);
-    }
-}
-
-double Krn3(double x, double y, double z) noexcept(false)
-{
-    return 83.1389 * Rrz3(x, y, z) + 4.838 * Rrz3(x, y, z);
-}
-
-double Krn(double x, double y, double z) noexcept(false)
-{
-    try
-    {
-        return 73.1389 * Rrz(x, y, y) + 14.838 * Rrz(x - y, z, y);
-    }
-    catch (ErrorRrz2 &e)
-    {
-        e.Message();
-        return 73.1389 * Rrz1(x, y, y) + 14.838 * Rrz1(x - y, z, y);
-    }
-    catch (ErrorRrz3 &e)
-    {
-        e.Message();
-        return 73.1389 * Rrz3(x, y, y) + 14.838 * Rrz3(x - y, z, y);
-    }
-}
-
-double fun(double x, double y, double z) noexcept(false)
-{
-    try
-    {
-        return x * Krn(x, y, z) + y * Krn(x, z, y) - z * Krn(x, z, y);
-    }
-    catch (ErrorKrn4 &e)
-    {
-        e.Message();
-        return x * Krn3(x, y, z) + y * Krn3(x, z, y) - z * Krn3(x, z, y);
-    }
+    return Vehicle('C', startX, startY, targetX, targetY, speed, id);
 }
 
 int main()
 {
-    double x, y, z, f;
+    srand(time(0));
 
-    cout << "Input x y z: ";
-    cin >> x >> y >> z;
+    int numTrucks, numCars;
 
-    try
+    cout << "=== Vehicle Simulation ===" << endl;
+    cout << "Simulation area: " << WIDTH << " x " << HEIGHT << endl;
+    cout << "Trucks (T) move to (0,0 to " << WIDTH / 2 << "," << HEIGHT / 2 << ")" << endl;
+    cout << "Cars (C) move to(" << WIDTH / 2 << "," << HEIGHT / 2 << " to " << WIDTH << "," << HEIGHT << ")" << endl;
+    cout << "==========================\n"
+         << endl;
+
+    cout << "Enter number of trucks: ";
+    cin >> numTrucks;
+    cout << "Enter number of cars: ";
+    cin >> numCars;
+    cout << endl;
+
+    // Create vehicles
+    vector<Vehicle> vehicles;
+
+    for (int i = 0; i < numTrucks; i++)
     {
-        f = fun(x, y, z);
-    }
-    catch (ErrorNoFile &e)
-    {
-        e.Message();
-        f = 4.349 * x * z + 23.33 * y - 2.348 * x * y * z;
+        vehicles.push_back(createTruck(i + 1));
     }
 
-    cout << "\nfun = " << f << endl;
+    for (int i = 0; i < numCars; i++)
+    {
+        vehicles.push_back(createCar(i + 1));
+    }
+
+    cout << "=== INITIAL POSITIONS ===" << endl;
+    for (auto &v : vehicles)
+    {
+        cout << v.type << v.id << ": Start(" << fixed << setprecision(1)
+             << v.x << ", " << v.y << ") -> Target("
+             << v.targetX << ", " << v.targetY << ")" << endl;
+    }
+    cout << "\n=== MOVEMENT STARTED ===\n"
+         << endl;
+
+    vector<thread> threads;
+    for (auto &v : vehicles)
+    {
+        vehicleCount++;
+        threads.push_back(thread(moveVehicle, ref(v)));
+    }
+
+    while (vehicleCount > 0)
+    {
+        this_thread::sleep_for(chrono::milliseconds(100));
+        system("clear");
+        for (auto &v : vehicles)
+        {
+            cout << printStatus(v) << endl;
+        }
+    }
+
+    cout << "\n=== ALL VEHICLES ARRIVED ===" << endl;
 
     return 0;
 }
